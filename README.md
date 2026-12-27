@@ -1,5 +1,7 @@
 # Neko Tick (v1.2.0)
 
+**Tiếng Việt** | [English](README.en.md)
+
 > Ứng dụng desktop hỗ trợ tập trung học tập trên Windows với giao diện **Liquid Glass** (Edge WebView2), trình phát nhạc nội bộ + **Dynamic Island** đồng bộ trong/ngoài cửa sổ, và 3 chế độ khóa phiên học (**Thường**, **Parent**, **Jail**).  
 > **Publisher:** HG Vibecode Finalboss
 
