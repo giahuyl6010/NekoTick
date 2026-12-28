@@ -32,6 +32,8 @@ WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_APPWINDOW = 0x00040000
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TRANSPARENT = 0x00000020
+LWA_ALPHA = 0x2
+WS_EX_LAYERED = 0x00080000
 WS_EX_TOPMOST = 0x00000008
 
 SW_HIDE = 0
@@ -59,6 +61,10 @@ if IS_WINDOWS:
         ]
 
     _user32 = ctypes.WinDLL('user32', use_last_error=True)
+    _gdi32 = ctypes.WinDLL('gdi32')
+    _gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+    _gdi32.CreateRoundRectRgn.restype = wintypes.HRGN
+    _user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
     _dwmapi = ctypes.WinDLL('dwmapi', use_last_error=True)
 
     _user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
@@ -96,9 +102,12 @@ class IslandAPI:
     def __init__(self, controller):
         self._ctrl = controller
 
-    def set_hit_rect(self, x, y, w, h, dpr=1.0):
-        self._ctrl.set_hit_rect(x, y, w, h, dpr)
+    def set_hit_rects(self, rects, dpr=1.0):
+        self._ctrl.set_hit_rects(rects, dpr)
         return True
+
+    def is_hovered(self):
+        return self._ctrl.hovered
 
     def begin_drag(self):
         return self._ctrl.begin_drag()
@@ -132,7 +141,11 @@ class WebViewIslandWindow:
 
         # Hit-rect inside viewport in physical pixels relative to window top-left
         self._hit_lock = threading.Lock()
-        self._hit_rect = (76, 12, 304, 52)  # safe default compact pill box
+        # [0] = toàn bộ Island (để tính hover), còn lại là vùng bấm được
+        self._hit_rects = [(76, 12, 304, 52), (76, 12, 304, 52)]
+        self.hovered = False
+        self._scale = 1.0
+        self._shape_key = None
         self._click_through = False
 
         # Drag state
@@ -236,8 +249,12 @@ class WebViewIslandWindow:
 
     def _ensure_hwnd_styled(self):
         hwnd = self._get_hwnd()
-        if not hwnd or hwnd == self._configured_hwnd:
+        if not hwnd:
             return
+        if hwnd == self._configured_hwnd:
+            ex = _user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+            if ex & WS_EX_TOOLWINDOW and not ex & WS_EX_APPWINDOW:
+                return
         try:
             # Extend DWM frame across entire client area for true GPU alpha composition
             margins = MARGINS(-1, -1, -1, -1)
@@ -247,35 +264,57 @@ class WebViewIslandWindow:
             ex = _user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             new_ex = (ex & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST
             _user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex)
+            # Cửa sổ layered phải đặt alpha, nếu không sẽ tàng hình
             _user32.SetWindowPos(
                 hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS,
             )
+            # Ẩn rồi hiện lại để Windows bỏ nút trên thanh taskbar
+            if _user32.IsWindowVisible(hwnd):
+                _user32.ShowWindowAsync(hwnd, SW_HIDE)
+                if self._visible:
+                    _user32.ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE)
             self._configured_hwnd = hwnd
         except Exception:
             pass
 
-    def set_hit_rect(self, x, y, w, h, dpr=1.0):
+    def set_hit_rects(self, rects, dpr=1.0):
         scale = float(dpr or 1.0)
-        pad = 3
+        parsed = [tuple(int(float(v) * scale) for v in r) for r in rects]
         with self._hit_lock:
-            self._hit_rect = (
-                int(float(x) * scale) - pad,
-                int(float(y) * scale) - pad,
-                int(float(w) * scale) + pad * 2,
-                int(float(h) * scale) + pad * 2,
-            )
+            self._hit_rects = parsed
+            self._scale = scale
+
+    def _apply_shape(self, hwnd):
+        """Thu gọn: cửa sổ chỉ còn quanh viên Island nhỏ. Mở to: bỏ cắt."""
+        with self._hit_lock:
+            rects = self._hit_rects
+            x, y, w, h = rects[0]
+            scale = self._scale
+        if len(rects) > 2:  # JS gửi thêm vùng nút khi Island đang mở
+            key = (hwnd, None)
+        else:
+            m = int(6 * scale)  # chừa lề để viền không bị răng cưa
+            key = (hwnd, x - m, y - m, w + 2 * m, h + 2 * m)
+        if key == self._shape_key:
+            return
+        rgn = None
+        if key[1] is not None:
+            _, x, y, w, h = key
+            rgn = _gdi32.CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, h, h)
+        if _user32.SetWindowRgn(hwnd, rgn, True):
+            self._shape_key = key
 
     def _set_click_through(self, hwnd, enabled):
-        if enabled == self._click_through:
-            return
         try:
             ex = _user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
             if enabled:
                 new_ex = ex | WS_EX_TRANSPARENT
             else:
                 new_ex = ex & ~WS_EX_TRANSPARENT
-            _user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex)
+            # So với style thật, phòng khi cửa sổ bị đặt lại style
+            if new_ex != ex:
+                _user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex)
             self._click_through = enabled
         except Exception:
             pass
@@ -341,6 +380,7 @@ class WebViewIslandWindow:
                     # pywebview edgechromium forces form.Show() during initial transparent navigation
                     _user32.ShowWindowAsync(hwnd, SW_HIDE)
                 if self._visible:
+                    self._apply_shape(hwnd)
                     # Smart click-through on invisible shadow/padding area outside #dynamicIsland
                     if self._drag_ctx is not None:
                         self._set_click_through(hwnd, False)
@@ -351,8 +391,13 @@ class WebViewIslandWindow:
                             lx = pt.x - rect.left
                             ly = pt.y - rect.top
                             with self._hit_lock:
-                                hx, hy, hw, hh = self._hit_rect
-                            inside = (hx <= lx <= hx + hw) and (hy <= ly <= hy + hh)
+                                rects = list(self._hit_rects)
+                            hits = [x <= lx <= x + w and y <= ly <= y + h for x, y, w, h in rects]
+                            self.hovered = bool(hits and hits[0])
+                            inside = any(hits[1:])
+                            # Đang giữ chuột (kéo thanh tua/âm lượng) thì không chuyển sang click xuyên
+                            if not inside and not self._click_through and _user32.GetAsyncKeyState(0x01) & 0x8000:
+                                inside = True
                             self._set_click_through(hwnd, not inside)
 
                     now = time.monotonic()

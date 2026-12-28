@@ -3,7 +3,7 @@
 ; and click Compile to generate dist_setup\NekoTick_Setup.exe
 
 #define MyAppName "Neko Tick"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.3.0"
 #define MyAppExeName "NekoTick.exe"
 #define MyAppPublisher "HG Vibecode Finalboss"
 

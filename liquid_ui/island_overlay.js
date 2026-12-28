@@ -66,7 +66,16 @@ let dragged = false;
 function reportHitRect() {
   if (!island || !window.pywebview) return;
   const r = island.getBoundingClientRect();
-  pyApi('set_hit_rect', r.left, r.top, r.width, r.height, window.devicePixelRatio || 1);
+  const box = (b, pad = 3) => [b.left - pad, b.top - pad, b.width + pad * 2, b.height + pad * 2];
+  const rects = [box(r)];
+  if (island.classList.contains('expanded')) {
+    rects.push([r.left, r.top, r.width, 48]);
+    island.querySelectorAll('.island-expanded button, .island-expanded input, .island-vol-wrap')
+      .forEach((el) => rects.push(box(el.getBoundingClientRect(), 6)));
+  } else {
+    rects.push(box(r));
+  }
+  pyApi('set_hit_rects', rects, window.devicePixelRatio || 1);
 }
 
 let rectWatchTimer = null;
@@ -102,15 +111,22 @@ function scheduleCollapse() {
   }, 3000);
 }
 
-island?.addEventListener('mouseenter', () => {
-  islandHovered = true;
-  clearTimeout(collapseTimer);
-  setExpanded(true);
-});
-island?.addEventListener('mouseleave', () => {
-  islandHovered = false;
-  if (!dragging) scheduleCollapse();
-});
+// Python báo chuột có nằm trên Island không (kể cả vùng click xuyên)
+async function syncHover() {
+  const inside = await pyApi('is_hovered');
+  if (typeof inside !== 'boolean') return;
+  if (inside !== islandHovered) {
+    islandHovered = inside;
+    if (inside) {
+      clearTimeout(collapseTimer);
+      setExpanded(true);
+    } else if (!dragging) {
+      scheduleCollapse();
+    }
+  }
+  reportHitRect();
+}
+setInterval(syncHover, 120);
 island?.addEventListener('click', (e) => {
   if (dragged) {
     dragged = false;
@@ -178,7 +194,8 @@ let dragRaf = 0;
 
 island?.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || !window.pywebview) return;
-  if (e.target.closest('button, input')) return;
+  if (e.target.closest('button, input, .island-vol-wrap')) return;
+  if (e.clientY - island.getBoundingClientRect().top > 48) return;
   dragging = true;
   dragged = false;
   startX = e.screenX;

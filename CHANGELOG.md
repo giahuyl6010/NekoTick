@@ -1,5 +1,37 @@
 # Changelog — Neko Tick
 
+## [1.3.0] — 2026-12-28
+### Mới
+- Phiên Parent/Jail được lưu lại: tắt hoặc khởi động lại máy vẫn khóa tiếp, giữ nguyên thời gian còn lại.
+- Bản `.exe` tự mở cùng Windows khi còn phiên khóa dang dở.
+- Xác thực Windows Hello trước khi bắt đầu Jail (máy chưa cài Hello thì bỏ qua).
+- Chế độ test khi chạy bằng Python (`NEKOTICK_DEV=1`).
+
+### Thay đổi
+- Jail tối đa 3 tiếng.
+- `build_exe.bat` tạo luôn file setup.
+
+### Sửa lỗi
+- App treo khi khóa lại sau khôi phục.
+- Không fullscreen sau khi khởi động lại máy.
+- Thoát được từ khay trong lúc chờ khóa lại.
+
+---
+
+## [1.2.1] — 2026-12-27
+### Cải thiện
+- Giảm tần suất đồng bộ Island và cập nhật trạng thái; cài đặt, lịch sử chỉ vẽ lại khi có thay đổi.
+- Tạm dừng hiệu ứng khi thu xuống khay, Stardust chạy ~30 fps.
+- Cache metadata nhạc, tắt nén UPX, thêm `mutagen` vào `requirements.txt`.
+- Island chỉ kéo được ở dải phía trên; Island trong app click xuyên được vùng trống.
+- Island ngoài khi thu gọn chỉ nhận click quanh viên Island nhỏ.
+
+### Sửa lỗi
+- Thoát app nhưng Island ngoài không tắt, icon khay bị treo.
+- Island ngoài hiện trên thanh taskbar ở bản cài đặt.
+
+---
+
 ## [1.2.0] — 2026-12-26
 **Publisher:** HG Vibecode Finalboss
 

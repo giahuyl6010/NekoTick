@@ -181,6 +181,7 @@ class MusicLibrary:
         self._lock = threading.Lock()
         self._tokens = {}  # token -> Path
         self._cover_cache = {}  # str(path) -> data URI
+        self._meta_cache = {}  # str(path) -> ((mtime, size), metadata)
 
     def resolve_token(self, token):
         with self._lock:
@@ -220,7 +221,17 @@ class MusicLibrary:
             except ValueError:
                 continue
             album = 'Music' if len(rel.parts) == 1 else p.parent.name
-            title, artist, duration = _read_metadata(p)
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            stamp = (st.st_mtime_ns, st.st_size)
+            cached = self._meta_cache.get(str(p.resolve()))
+            if not cached or cached[0] != stamp:
+                cached = (stamp, _read_metadata(p))
+                self._meta_cache[str(p.resolve())] = cached
+                self._cover_cache.pop(str(p.resolve()), None)
+            title, artist, duration = cached[1]
             token = _make_token(str(p.resolve()))
             new_tokens[token] = p.resolve()
 

@@ -82,6 +82,11 @@ ALLOWED_WALLPAPERS = ('aurora', 'waves', 'stardust', 'pulse', 'static')
 ALLOWED_ACCENTS = ('ocean', 'sakura', 'emerald', 'sunset', 'violet', 'gold')
 
 
+import dev_tools
+import hello
+import persist
+
+
 class AppState:
     def __init__(self, data_path=DATA_FILE):
         self.lock = threading.Lock()
@@ -96,6 +101,10 @@ class AppState:
             self.read_error = str(exc)
 
         self.engine = StudySession()
+        self.session_file = persist.path_for(self.data_path)
+        self._persisted = False
+        self._persisted_at = 0.0
+        self.pending_lock = None  # chế độ chờ khóa lại sau khi khôi phục
         self.music_lib = MusicLibrary()
         self.started_iso = None
         self.last_status = None
@@ -246,6 +255,45 @@ class AppState:
             'showOverlay': show_overlay,
         }
 
+    def sync_session_locked(self, force=False):
+        """Ghi phiên đang khóa ra file; hết phiên thì xóa file và gỡ tự khởi động."""
+        if self.engine.active and self.engine.mode in persist.LOCKED:
+            if force or time.monotonic() - self._persisted_at >= 2:
+                self.engine.update()
+                if not self.engine.active:
+                    return
+                if not self._persisted:
+                    persist.set_autostart(True)
+                persist.save(self.session_file, {
+                    'mode': self.engine.mode,
+                    'duration': self.engine.duration,
+                    'remaining': int(-(-self.engine.remaining // 1)),
+                    'started': self.started_iso,
+                })
+                self._persisted = True
+                self._persisted_at = time.monotonic()
+        elif self._persisted:
+            persist.clear(self.session_file)
+            persist.set_autostart(False)
+            self._persisted = False
+
+    def restore_session(self):
+        """Khôi phục phiên dang dở; trả về chế độ cần khóa hoặc None."""
+        with self.lock:
+            rec = persist.load(self.session_file)
+            if rec and rec['mode'] == 'parent' and not parent.has_record(self.data.get('parent_password')):
+                persist.clear(self.session_file)
+                rec = None
+            if not rec:
+                persist.set_autostart(False)
+                return None
+            self.engine.start_seconds(rec['remaining'], mode=rec['mode'], warnings=('select', 'start'))
+            self.engine.duration = rec['duration']
+            self.started_iso = rec['started']
+            self.sync_session_locked(force=True)
+            self._refresh_snapshot_locked()
+            return rec['mode']
+
     def _clock_loop(self):
         """Authoritative Python-owned timer loop (independent of JS)."""
         while not self._stop_clock.is_set():
@@ -257,6 +305,7 @@ class AppState:
                         finished_mode = self.engine.mode
                         self._record_history('completed', self.engine.duration)
                         unlock_mode = finished_mode
+                self.sync_session_locked()
                 self._refresh_snapshot_locked()
             if unlock_mode and self.shell:
                 if unlock_mode in ('jail', 'parent'):
@@ -313,12 +362,27 @@ class AppState:
             self.window_hidden = bool(hidden)
             self._refresh_snapshot_locked()
 
+    def _lock_restored(self, mode):
+        with self.lock:
+            self.engine.update()
+            # Sắp hết giờ thì không khóa nữa, tránh khóa và mở khóa đá nhau
+            still_needed = self.engine.active and self.engine.remaining > 5
+        if still_needed:
+            self.shell.enter_lock_mode(mode)
+
     def get_state(self):
+        # Giao diện đã hỏi trạng thái = đã chạy ổn, giờ mới khóa lại (giống lúc bấm Bắt đầu)
+        mode, self.pending_lock = self.pending_lock, None
+        if mode and self.shell:
+            threading.Timer(1.0, self._lock_restored, args=(mode,)).start()
+            if dev_tools.enabled():
+                dev_tools.auto_release(self, 60)
         with self.lock:
             self._check_completion_locked()
             history = valid_history(self.data.get('history', []))
             day_sec, week_sec = totals(history, datetime.now().date())
             return {
+                'windowHidden': self.window_hidden,
                 'session': {
                     'state': self.engine.state,
                     'active': self.engine.active,
@@ -365,13 +429,26 @@ class AppState:
             seconds = int(body['seconds'])
         else:
             seconds = int(body.get('minutes', 25)) * 60
+        # Hỏi Windows Hello ngoài khóa, để đồng hồ và giao diện không bị đứng
+        if mode == 'jail' and 0 < seconds <= persist.JAIL_MAX and not self.engine.active:
+            if not hello.verify():
+                raise ValueError('Chưa xác thực Windows Hello nên chưa bắt đầu Jail.')
+            verified = True
+        else:
+            verified = False
         with self.lock:
             self._check_completion_locked()
             if mode == 'parent' and not parent.has_record(self.data.get('parent_password')):
                 raise PermissionError('Hãy thiết lập mật khẩu Parent trong Cài đặt trước khi bắt đầu.')
+            if mode == 'jail' and seconds > persist.JAIL_MAX:
+                raise ValueError('Jail tối đa 3 tiếng.')
+            if mode == 'jail' and not verified:
+                if self.engine.active:
+                    raise ValueError('Đang có phiên chạy rồi.')
             self.engine.start_seconds(seconds, mode=mode, warnings=warnings)
             self.started_iso = datetime.now().isoformat(timespec='seconds')
             self.last_status = None
+            self.sync_session_locked(force=True)
             self._refresh_snapshot_locked()
         if self.shell:
             if mode in ('jail', 'parent'):
@@ -718,6 +795,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == '/api/music/upload':
                 return self._handle_music_upload(parsed)
             body = self._read_json()
+            if dev_tools.enabled() and path in ('/api/dev/restart', '/api/dev/shutdown'):
+                dev_tools.simulate(self.app_state, 2 if path.endswith('restart') else 30)
+                return self._send_json({'ok': True})
             if path == '/api/session/start':
                 return self._send_json(self.app_state.start_session(body))
             if path == '/api/session/pause':
@@ -1113,6 +1193,7 @@ class WebviewShell:
                     if not (snap.get('active') and snap.get('mode') in ('jail', 'parent')):
                         self.exit_lock_mode()
                     else:
+                        self._apply_lock_window(True)  # lần trước trượt thì làm lại
                         hwnd = self._get_hwnd()
                         if hwnd:
                             lock_guard.reclaim_focus(hwnd)
@@ -1122,18 +1203,39 @@ class WebviewShell:
                     pass
             time.sleep(0.5)
 
+    def _apply_lock_window(self, locked):
+        """Đổi cửa sổ NGAY TRÊN luồng giao diện; gọi từ luồng khác sẽ treo app."""
+        def apply():
+            try:
+                native = self.window.native
+                native.Show()
+                native.TopMost = locked
+                if native.is_fullscreen != locked:
+                    native.toggle_fullscreen()
+                elif locked:
+                    # Cờ báo full nhưng kích thước chưa phủ màn hình thì ép lại
+                    from System.Windows.Forms import Screen, FormWindowState
+                    area = Screen.FromControl(native).Bounds
+                    if native.WindowState == FormWindowState.Minimized or not native.Bounds.Contains(area):
+                        native.WindowState = FormWindowState.Normal
+                        native.Bounds = area
+                if locked:
+                    native.Activate()
+                self._is_fullscreen = locked
+            except Exception as exc:
+                print(f'Không đổi được cửa sổ: {exc}')
+
+        try:
+            from System import Action
+            self.window.native.BeginInvoke(Action(apply))  # không chờ, nên không kẹt
+        except Exception as exc:
+            print(f'Không gửi được lệnh sang giao diện: {exc}')
+
     def enter_lock_mode(self, mode='jail'):
         self._locked_mode = mode
         if self.window:
-            try:
-                self.state.set_window_hidden(False)
-                self.window.show()
-                self.window.on_top = True
-                if not getattr(self, '_is_fullscreen', False):
-                    self.window.toggle_fullscreen()
-                    self._is_fullscreen = True
-            except Exception:
-                pass
+            self.state.set_window_hidden(False)
+            self._apply_lock_window(True)
         self.curtains.start()
         self.keyboard_locker.start()
         if self.floating_island:
@@ -1146,15 +1248,8 @@ class WebviewShell:
         self.keyboard_locker.stop()
         self.curtains.stop()
         if self.window:
-            try:
-                self.window.on_top = False
-                if getattr(self, '_is_fullscreen', False):
-                    self.window.toggle_fullscreen()
-                    self._is_fullscreen = False
-                self.window.show()
-                self.state.set_window_hidden(False)
-            except Exception:
-                pass
+            self.state.set_window_hidden(False)
+            self._apply_lock_window(False)
 
     def stop(self):
         self._quitting = True
@@ -1207,6 +1302,16 @@ class WebviewShell:
         self._quitting = True
         self.keyboard_locker.stop()
         self.curtains.stop()
+        # Chốt chặn: nếu 5 giây sau tiến trình vẫn còn thì ép thoát
+        killer = threading.Timer(5.0, os._exit, args=(0,))
+        killer.daemon = True
+        killer.start()
+        self.floating_island.stop()
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
         if self.window:
             try:
                 self.window.destroy()
@@ -1220,6 +1325,9 @@ class WebviewShell:
             self.show_main_window()
 
         def on_exit(icon, item):
+            engine = self.state.engine
+            if engine.active and engine.mode in persist.LOCKED:
+                return  # đang khóa Parent/Jail thì không cho thoát từ khay
             if self._locked_mode:
                 return  # Disallow tray exit while locked in Jail/Parent mode
             self.on_quit()
@@ -1301,6 +1409,19 @@ def main():
             shell.close_main_window()
 
         threading.Thread(target=watch_quit, daemon=True).start()
+
+        restored = state.restore_session()
+
+        state.pending_lock = restored
+
+        def after_loaded():
+            window.events.loaded.wait(15)
+            if dev_tools.enabled():
+                window.evaluate_js(dev_tools.BUTTONS_JS)
+
+        threading.Thread(target=after_loaded, daemon=True).start()
+        if dev_tools.enabled():
+            dev_tools.watch_exit_hotkey(state)
         icon_path = UI_DIR / 'neko-tick.ico'
         try:
             webview.start(

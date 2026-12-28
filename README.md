@@ -1,51 +1,70 @@
-# Neko Tick (v1.2.0)
+<div align="center">
+
+# 🐱 Neko Tick
+
+Ứng dụng Windows giúp bạn tập trung học tập: hẹn giờ, khóa máy và nghe nhạc trong một nơi.
+
+![Version](https://img.shields.io/badge/version-1.3.0-6c8cff)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
+
+**[⬇️ Tải bản mới nhất](https://github.com/giahuyl6010/NekoTick/releases/latest)** · [Lịch sử thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/giahuyl6010/NekoTick/issues)
 
 **Tiếng Việt** | [English](README.en.md)
 
-> Ứng dụng desktop hỗ trợ tập trung học tập trên Windows với giao diện **Liquid Glass** (Edge WebView2), trình phát nhạc nội bộ + **Dynamic Island** đồng bộ trong/ngoài cửa sổ, và 3 chế độ khóa phiên học (**Thường**, **Parent**, **Jail**).  
-> **Publisher:** HG Vibecode Finalboss
+</div>
+
+## 🔒 Chế độ tập trung
+
+| Chế độ | Hành vi | Dừng sớm |
+|---|---|---|
+| **Thường** | Đếm ngược, dùng máy bình thường | Tự do |
+| **Parent** | Phủ toàn màn hình, khóa phím chuyển cửa sổ | Cần mật khẩu Parent |
+| **Jail** | Khóa tất cả màn hình, tối đa 3 tiếng | Không thể |
+
+> [!IMPORTANT]
+> Phiên Parent/Jail vẫn tiếp tục sau khi tắt hoặc khởi động lại máy. Jail yêu cầu xác thực Windows Hello nếu máy đã cài. Hãy lưu công việc trước khi bắt đầu.
+
+## ✨ Tính năng
+
+- **Trình phát nhạc:** MP3, WAV, OGG, M4A, FLAC; album, ảnh bìa, kéo thả
+- **Dynamic Island:** dùng trong app hoặc tách ra desktop
+- **Thống kê:** thời gian học hôm nay, 7 ngày qua và lịch sử phiên
+- **Giao diện Liquid Glass:** sáng/tối, hình nền động, 6 màu, Việt/Anh
+
+## 📦 Cài đặt
+
+1. Mở trang [Releases](https://github.com/giahuyl6010/NekoTick/releases).
+2. Tải file `Setup` (`.exe`) trong mục **Assets**.
+3. Chạy file và làm theo hướng dẫn.
+
+## 💻 Yêu cầu
+
+- Windows 10/11 (64-bit)
+- Microsoft Edge WebView2 Runtime
+
+## 🛠️ Chạy từ mã nguồn
+
+Cần Python 3.10 trở lên.
+
+```bat
+git clone https://github.com/giahuyl6010/NekoTick.git
+cd NekoTick/NekoTickSource
+pip install -r requirements.txt
+python study_helper_liquid.py
+```
+
+Đóng gói (cần Inno Setup 6 để tạo file cài đặt):
+
+```bat
+build_exe.bat
+```
 
 ---
 
-## Tính năng chính
+<div align="center">
 
-1. **Phiên học tập trung (`Phiên học`)**
-   - Đồng hồ đếm ngược vòng tròn, nhập/tăng giảm **Giờ / Phút / Giây** trực tiếp, nút preset nhanh (`15′`, `25′`, `45′`, `60′`, `90′`).
-   - **3 chế độ bảo vệ phiên:**
-     - **Thường:** Tự do tạm dừng / tiếp tục / kết thúc sớm.
-     - **Parent:** Phủ toàn màn hình, khóa phím tắt chuyển cửa sổ, yêu cầu mật khẩu PBKDF2 để dừng sớm.
-     - **Jail:** Tập trung sâu — cảnh báo 2 bước (kèm đếm ngược 3 giây ở bước 2 và âm thanh cảnh báo), che kín đa màn hình, khóa `Alt+Tab` / `Alt+F4` / `Win` / `Ctrl+Esc`, tự thu hồi focus cho tới khi hết giờ.
-   - Đồng hồ Python độc lập (`monotonic`), đảm bảo tự mở khóa khi hết giờ kể cả khi UI bị chậm.
+Viết bằng Python (pywebview), HTML, CSS và JavaScript.<br>
+**HG Vibecode Finalboss**
 
-2. **Trình phát nhạc nội bộ & Dynamic Island (`Nghe nhạc`)**
-   - Quét thư mục nhạc trên máy (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.flac`), tự gom album theo thư mục con, đọc metadata & ảnh bìa (`mutagen`).
-   - **Kéo thả trực tiếp** một hoặc nhiều file nhạc vào tab `Nghe nhạc` để lưu vào thư mục nhạc và chuyển sang bài cuối cùng vừa thả (trạng thái dừng).
-   - **Nền gradient động** đổi màu theo ảnh bìa album đang xem.
-   - Nút **`Mở thư mục`** (mở Windows Explorer tới thư mục nhạc) và **`↻ Làm mới`** (cập nhật bài/album mới mà vẫn giữ nguyên album đang đứng và bài đang phát).
-   - **Dynamic Island 2 chế độ (Single Source of Truth):**
-     - **In-app Island:** Thanh nổi Liquid Glass thu gọn/mở rộng, đĩa xoay, sóng EQ, tua nhạc, âm lượng, yêu thích, phát ngẫu nhiên.
-     - **Desktop Overlay:** Bấm nút tách (`↗`) để đưa nguyên bản Dynamic Island ra ngoài Desktop (WebView2 GPU transparent + `DwmExtendFrameIntoClientArea`), kéo thả tự do, ẩn khỏi Taskbar/Alt+Tab, click xuyên vùng trong suốt, luôn nổi trên cùng trong mọi chế độ, và bấm (`↙`) để ghim lại vào app.
-
-3. **Lịch sử & Thống kê (`Lịch sử`)**
-   - Thống kê thời gian học hôm nay, 7 ngày qua (kèm biểu đồ cột), tổng số phiên, và dòng thời gian chi tiết.
-   - Lưu cục bộ tại `%LOCALAPPDATA%\study_helper.json`.
-
-4. **Cá nhân hóa (`Cài đặt`)**
-   - **Giao diện tối / sáng**, bật/tắt **Hiệu ứng chuyển động**, song ngữ **Tiếng Việt / English**.
-   - **5 hình nền động:** `Aurora`, `Waves`, `Stardust`, `Pulse`, `Static`.
-   - **6 màu giao diện:** `Ocean`, `Sakura`, `Emerald`, `Sunset`, `Violet`, `Gold`.
-   - **Âm thanh:** Chuông hoàn thành, âm lượng tổng, chọn **Thư mục nhạc**.
-   - **Khóa phiên học:** Thiết lập / đổi mật khẩu Parent.
-
-5. **Khay hệ thống (System Tray)**
-   - Bấm `×` trên cửa sổ chính để thu gọn xuống khay hệ thống (nhạc và phiên học vẫn tiếp tục chạy).
-   - Chuột phải biểu tượng khay → **Mở Neko Tick** hoặc **Thoát**.
-
----
-
----
-
-## Yêu cầu & Cài đặt chạy từ mã nguồn
-
-- **Hệ điều hành:** Windows 10 / 11 (có sẵn Microsoft Edge WebView2 Runtime).
-- **Python:** 3.10 trở lên.
+</div>

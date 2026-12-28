@@ -1292,3 +1292,17 @@ dialog.danger button.go:disabled {
   filter: grayscale(0.25);
   box-shadow: none;
 }
+
+/* Thu xuống khay: tạm dừng mọi animation */
+html[data-hidden] *,
+html[data-hidden] *::before,
+html[data-hidden] *::after { animation-play-state: paused !important; }
+
+/* Island mở rộng: vùng trống cho click xuyên, chỉ giữ dải kéo phía trên và các nút */
+.island.expanded:not(.hidden):not(.detached),
+.island.expanded .island-expanded { pointer-events: none; }
+.island.expanded:not(.hidden):not(.detached)::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 48px;
+  pointer-events: auto; cursor: grab;
+}
+.island.expanded:not(.hidden):not(.detached) :is(button, input, .island-vol-wrap) { pointer-events: auto; }

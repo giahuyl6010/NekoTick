@@ -43,7 +43,7 @@ const I18N = {
     cardSound: 'Âm thanh', setBellTitle: 'Chuông hoàn thành',
     setVolumeTitle: 'Âm lượng tổng', setMusicFolderTitle: 'Thư mục nhạc',
     cardLock: 'Khóa phiên học', setParentTitle: 'Mật khẩu Parent',
-    parentSet: 'Đã thiết lập · Lưu dạng băm PBKDF2', parentUnset: 'Chưa thiết lập',
+    parentSet: 'Đã thiết lập', parentUnset: 'Chưa thiết lập',
     changePw: 'Đổi mật khẩu', setupPw: 'Thiết lập',
     pwDlgChange: 'Đổi mật khẩu Parent', pwDlgSetup: 'Thiết lập mật khẩu Parent',
     pwOldPh: 'Mật khẩu cũ', pwNewPh: 'Mật khẩu mới (ít nhất 4 ký tự)', pwAgainPh: 'Nhập lại mật khẩu mới',
@@ -63,7 +63,7 @@ const I18N = {
     jailWarn1Cancel: 'Thôi, quay lại',
     jailWarn1Ok: 'Tôi hiểu (1/2)',
     jailWarn2Title: 'Cơ hội cuối để quay đầu',
-    jailWarn2Desc: 'Bấm bắt đầu là bị nhốt đến khi hết giờ. Lưu bài đang làm trước đi.<br>Khẩn cấp: Ctrl+Alt+Del hoặc khởi động lại máy.',
+    jailWarn2Desc: 'Bấm bắt đầu là bị nhốt đến khi hết giờ. Lưu bài đang làm trước đi.',
     jailWarn2Cancel: 'Hủy',
     jailWarn2Ok: 'Bắt đầu (2/2)',
     jailWarn2Wait: 'Bắt đầu ({s}s)',
@@ -106,7 +106,7 @@ const I18N = {
     cardSound: 'Audio', setBellTitle: 'Completion chime',
     setVolumeTitle: 'Master volume', setMusicFolderTitle: 'Music folder',
     cardLock: 'Session lock', setParentTitle: 'Parent password',
-    parentSet: 'Configured · Stored with PBKDF2 hash', parentUnset: 'Not set up',
+    parentSet: 'Configured', parentUnset: 'Not set up',
     changePw: 'Change password', setupPw: 'Set up',
     pwDlgChange: 'Change Parent password', pwDlgSetup: 'Set up Parent password',
     pwOldPh: 'Current password', pwNewPh: 'New password (min 4 characters)', pwAgainPh: 'Confirm new password',
@@ -126,7 +126,7 @@ const I18N = {
     jailWarn1Cancel: 'Go back',
     jailWarn1Ok: 'I understand (1/2)',
     jailWarn2Title: 'Last chance to turn back',
-    jailWarn2Desc: 'Once started, you are locked in until time ends. Save your work first.<br>Emergency: Ctrl+Alt+Del or restart your PC.',
+    jailWarn2Desc: 'Once started, you are locked in until time ends. Save your work first.',
     jailWarn2Cancel: 'Cancel',
     jailWarn2Ok: 'Start (2/2)',
     jailWarn2Wait: 'Start ({s}s)',
@@ -776,6 +776,7 @@ function applyAccent(accent) {
 
 /* Stardust canvas wallpaper (lightweight, pauses when motion off or other wallpaper active) */
 let stardustRaf = 0;
+let stardustLast = 0;
 let stardustParticles = [];
 function _initStardust(canvas) {
   const w = (canvas.width = window.innerWidth);
@@ -791,7 +792,13 @@ function _initStardust(canvas) {
     speed: 0.012 + Math.random() * 0.02,
   }));
 }
-function _drawStardust() {
+function _drawStardust(now = performance.now()) {
+  if (windowHidden) { stardustRaf = 0; return; }
+  if (stardustRaf && now - stardustLast < 32) {
+    stardustRaf = requestAnimationFrame(_drawStardust);
+    return;
+  }
+  stardustLast = now;
   const canvas = $('stardustCanvas');
   if (!canvas) return;
   const wp = document.documentElement.dataset.wallpaper;
@@ -810,9 +817,9 @@ function _drawStardust() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   stardustParticles.forEach((p) => {
     if (motion) {
-      p.y += p.vy;
-      p.x += p.vx;
-      p.phase += p.speed;
+      p.y += p.vy * 2;
+      p.x += p.vx * 2;
+      p.phase += p.speed * 2;
       if (p.y > canvas.height + 6) { p.y = -6; p.x = Math.random() * canvas.width; }
       if (p.x < -6) p.x = canvas.width + 6;
       if (p.x > canvas.width + 6) p.x = -6;
@@ -1058,7 +1065,8 @@ let islandDragged = false;
 
   island.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest('button, input')) return;
+    if (e.target.closest('button, input, .island-vol-wrap')) return;
+    if (e.clientY - island.getBoundingClientRect().top > 48) return;
     dragging = true;
     islandDragged = false;
     const rect = island.getBoundingClientRect();
@@ -1125,7 +1133,7 @@ function scheduleIslandHide() {
   }, 4500);
 }
 
-island.addEventListener('mouseenter', () => {
+function onIslandEnter() {
   islandHovered = true;
   clearTimeout(islandCollapseTimer);
   clearTimeout(islandHideTimer);
@@ -1133,12 +1141,19 @@ island.addEventListener('mouseenter', () => {
     island.classList.remove('compact');
     island.classList.add('expanded');
   }
-});
-island.addEventListener('mouseleave', () => {
+}
+function onIslandLeave() {
   islandHovered = false;
   if (!au.paused) scheduleIslandCollapse();
   else scheduleIslandHide();
+}
+// Tính hover theo toạ độ để vùng trống (click xuyên) vẫn được coi là đang rê chuột
+window.addEventListener('pointermove', (e) => {
+  const r = island.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (inside !== islandHovered) (inside ? onIslandEnter : onIslandLeave)();
 });
+document.documentElement.addEventListener('mouseleave', () => { if (islandHovered) onIslandLeave(); });
 island.addEventListener('click', (e) => {
   if (islandDragged) {
     islandDragged = false;
@@ -1700,11 +1715,14 @@ async function pushIslandState(includeCover = false) {
   }
 }
 
+let lastIslandPush = 0;
 setInterval(() => {
-  if (islandDetached || (!au.paused && au.getAttribute('src'))) {
-    pushIslandState(false);
-  }
-}, 65);
+  const playing = !au.paused && au.getAttribute('src');
+  if (!islandDetached && !playing) return;
+  if (!islandDetached && Date.now() - lastIslandPush < 1000) return;
+  lastIslandPush = Date.now();
+  pushIslandState(false);
+}, 200);
 
 function syncVolumeUI(val) {
   const v = Math.max(0, Math.min(100, Number(val)));
@@ -1774,11 +1792,38 @@ syncPlayIcons();
 /* ============================================================================
  * 8. POLLING LOOP (Syncs with authoritative Python timer)
  * ========================================================================== */
+let lastSettingsKey = '';
+let lastHistoryKey = '';
+let windowHidden = false;
+
+function setWindowHidden(hidden) {
+  if (hidden === windowHidden) return;
+  windowHidden = hidden;
+  document.documentElement.toggleAttribute('data-hidden', hidden);
+  updateStardustLoop();
+}
+
+async function pollLoop() {
+  await poll();
+  setTimeout(pollLoop, windowHidden ? 1500 : 500);
+}
+
 function applyState(state) {
   appState = state;
+  setWindowHidden(Boolean(state.windowHidden));
   renderSession();
-  renderSettings();
-  if (activeTab === 'history') renderHistory(state.history);
+  const settingsKey = JSON.stringify([state.preferences, state.session.active, state.session.mode]);
+  if (settingsKey !== lastSettingsKey) {
+    lastSettingsKey = settingsKey;
+    renderSettings();
+  }
+  if (activeTab === 'history') {
+    const historyKey = JSON.stringify([state.history, state.preferences.lang]);
+    if (historyKey !== lastHistoryKey) {
+      lastHistoryKey = historyKey;
+      renderHistory(state.history);
+    }
+  }
 
   const compAt = state?.session?.lastCompletedAt || 0;
   if (compAt > lastCompletedSeen && lastCompletedSeen !== 0) {
@@ -1801,9 +1846,8 @@ async function poll() {
 
 window.addEventListener('DOMContentLoaded', () => {
   moveTabIndicator();
-  poll();
+  pollLoop();
   pushIslandState(true);
-  setInterval(poll, 350);
   window.addEventListener('pywebviewready', async () => {
     pyApi('set_current_tab', activeTab);
     const maxed = await pyApi('is_maximized');
